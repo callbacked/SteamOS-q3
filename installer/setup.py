@@ -522,7 +522,7 @@ def desktop():
     if subprocess.run([sys.executable, "-c", "import PIL.ImageTk, tkinter"], capture_output=True).returncode:
         print("No window with SteamOS's desktop on this PC: it needs Pillow and tkinter (python -m pip install pillow).")
         return None
-    return subprocess.Popen([sys.executable, str(base() / "quest3" / "window.py")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return subprocess.Popen([sys.executable, str(REPO / "installer" / "desktop.py"), str(base())], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def connected(seconds=180):
