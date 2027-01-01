@@ -5,6 +5,7 @@
   python installer/setup.py install    reserves the space in Quest OS and puts SteamOS into it. The startup is not changed yet
   python installer/setup.py try        starts SteamOS once from the PC, only from memory
   python installer/setup.py enable     lets the SteamOS app in Quest OS switch by itself (after "try" worked)
+  python installer/setup.py start      starts SteamOS from this PC, from memory: the startup partition is not written (after "try" worked)
   python installer/setup.py terminal   SteamOS's terminal on this PC, over the cable: for Wi-Fi when the desktop's window stays black
   python installer/setup.py view       shows what you see in the headset in a window on this PC, in SteamOS and Quest OS
   python installer/setup.py update     gets the newest version from GitHub and puts it onto the headset. Games, sign-in and settings stay
@@ -592,6 +593,23 @@ def enable(_):
     print(said.strip() + "\nOpen the SteamOS app in the headset. Keep the cable in the first time." if "OK " in said else f"NOT switched on: {said.strip()}")
 
 
+def start(_):
+    """SteamOS from memory, as "try" starts it, without its questions. Nothing is written to the startup partition, so a restart always ends in Quest OS."""
+    headset = Headset().one()
+    same(headset)
+    if not state().get("installed"):
+        stop("run install first.")
+    installed(headset)
+    image = WORK / "start.img"
+    if not image.is_file() or hashlib.sha256(image.read_bytes()).hexdigest() != headset.root(f"cat {H}/start.sha").strip():
+        stop("the start on this PC is not the one in the headset. Run update.")   # another start would bring its own small files onto SteamOS's disk
+    subprocess.run([headset.adb, "-s", headset.serial, "reboot", "bootloader"], check=True)
+    memory_start(headset, image)
+    desktop()   # stays open after this program ends
+    print("SteamOS starts, the ring turns for about a minute. Keep the cable in: the window on this PC is its keyboard and mouse.\n"
+          "Back to Quest OS: restart the headset.")
+
+
 def rescue(_):
     name = f"boot{state().get('slot', '_a')}"     # an installation that did not write its slot down is in slot A
     headset, stock = Headset(), WORK / "backup" / f"{name}.img"
@@ -625,14 +643,14 @@ def remove(_):
 
 def main():
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    options.add_argument("step", choices="check prepare install try enable terminal view update undo rescue remove".split())
+    options.add_argument("step", choices="check prepare install try enable start terminal view update undo rescue remove".split())
     options.add_argument("--size", type=int, default=100, help="GB for SteamOS with its games (install), at least 40")
     options.add_argument("--here", action="store_true", help="update: with this version, without asking GitHub")
     chosen = options.parse_args()
     if chosen.size < 40:
         stop("SteamOS needs at least 40 GB.")
     try:
-        {"check": check, "prepare": prepare, "install": install, "try": try_out, "enable": enable, "terminal": open_terminal, "view": view, "update": update, "undo": undo, "rescue": rescue, "remove": remove}[chosen.step](chosen)
+        {"check": check, "prepare": prepare, "install": install, "try": try_out, "enable": enable, "start": start, "terminal": open_terminal, "view": view, "update": update, "undo": undo, "rescue": rescue, "remove": remove}[chosen.step](chosen)
     except KeyboardInterrupt:
         stop("by you.")
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, ValueError) as error:
