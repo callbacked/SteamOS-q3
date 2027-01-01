@@ -45,6 +45,7 @@ PARTS = "Image modules.tar.gz q2gl.tar.gz ufs.tar q3disk q3setup picture q3stone
 BUILDS = {"53145330037100520", "53145330044500520", "53145330047400520"}
 # Quest OS's startup partition in each half of the storage: (partition, first sector, sectors), as on the tested headsets
 SLOTS = {"_a": ("sde9", 171056, 196608), "_b": ("sde30", 1000784, 196608)}
+LINUX = "steamos-q3-linux"          # the Docker image that runs our Linux scripts on a Mac
 H = "/data/steamos"
 U = "/dev/block/by-name/userdata"
 
@@ -189,9 +190,16 @@ class Headset:
 
 
 def linux(script, *words, seconds=3600):
-    """Runs one of our scripts as root in Linux: in WSL on Windows, with sudo elsewhere."""
+    """Runs one of our scripts as root in Linux: in WSL on Windows, in a Docker container on a Mac, with sudo elsewhere."""
     place = lambda path: subprocess.run(["wsl", "-u", "root", "--", "wslpath", "-a", str(path).replace("\\", "/")], capture_output=True, text=True, check=True).stdout.strip() if sys.platform == "win32" else str(path)
     front = ["wsl", "-u", "root", "--"] if sys.platform == "win32" else ["sudo"]
+    if sys.platform == "darwin":
+        if not shutil.which("docker"):
+            stop("a Mac needs Docker for the Linux steps (Docker Desktop or OrbStack).")
+        if subprocess.run(["docker", "image", "inspect", LINUX], capture_output=True).returncode:
+            subprocess.run(["docker", "build", "-q", "-t", LINUX, "-f", str(REPO / "installer" / "Dockerfile"), str(REPO / "installer")], check=True)
+        # this repository at the same path, so the scripts find their files. /dev: the loop device the script makes has to show up inside
+        front = ["docker", "run", "--rm", "--privileged", "-v", "/dev:/dev", "-v", f"{REPO}:{REPO}", LINUX]
     words = [place(word) if isinstance(word, pathlib.Path) else word for word in words]
     if subprocess.run([*front, "bash", place(script), *words], timeout=seconds).returncode:
         stop(f"{script.name} did not finish.")

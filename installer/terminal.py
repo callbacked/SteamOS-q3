@@ -112,6 +112,9 @@ else:
     import tty
 
     def ports():
+        if sys.platform == "darwin":      # a Mac names the port after the gadget's USB serial number
+            found = sorted(glob.glob("/dev/cu.usbmodem*"))
+            return [path for path in found if "steamos" in path.lower()] or found
         return [os.path.realpath(path) for path in sorted(glob.glob("/dev/serial/by-id/*")) if "gadget" in path.lower() or "steamos" in path.lower()] or sorted(glob.glob("/dev/ttyACM*"))
 
     class Port:
