@@ -1,10 +1,18 @@
 #!/system/bin/sh
-# Quest OS, root. "check": is everything ready to start SteamOS? "go": put SteamOS's startup into boot_a, restart. SteamOS puts Quest OS's back at once.
-H=/data/steamos; B=/dev/block/by-name/boot_a; U=/dev/block/by-name/userdata
+# Quest OS, root. "check": is everything ready to start SteamOS? "go": put SteamOS's startup into Quest OS's startup partition, restart. SteamOS puts Quest OS's back at once.
+H=/data/steamos; U=/dev/block/by-name/userdata
 no() { echo "NO $*"; exit 1; }
 sum() { sha256sum < "$1" | cut -c1-64; }
 [ "$(id -u)" = 0 ] || no "The app has no root. Allow it in Magisk."
-[ "$(getprop ro.boot.slot_suffix)" = _a ] || no "Quest OS runs from its other half after an update. SteamOS has to be set up again with the PC."
+# The half Quest OS runs from, and its startup partition's line in the partition table: first and last block, then its name. An installation that did not write its slot down is in slot A.
+S=$(getprop ro.boot.slot_suffix)
+case $S in
+  _a) PLACE=865300000000000085b3000000000000; NAME=62006f006f0074005f006100;;
+  _b) PLACE=aae8010000000000a948020000000000; NAME=62006f006f0074005f006200;;
+  *) no "Quest OS runs from a half this does not know.";;
+esac
+[ "$(cat $H/slot 2>/dev/null || echo _a)" = "$S" ] || no "Quest OS runs from its other half after an update. SteamOS has to be set up again with the PC."
+B=/dev/block/by-name/boot$S; D=$(basename $(readlink -f $B))
 if [ "$1" = back ]; then   # from the PC's rescue file: Quest OS's startup returns, but only over SteamOS's
   [ "$(sum $B)" = "$(cat $H/questos.sha)" ] && { echo "OK Quest OS's startup is in place already."; exit 0; }
   dd if=$B bs=4096 count=1 2>/dev/null | grep -q q3s_rootdev=dm-0 || no "The startup is neither SteamOS's nor the known one. Nothing was changed."
@@ -15,8 +23,8 @@ fi
 for f in start.img start.sha questos.img questos.sha q3disk q3setup disk.map disk.img; do [ -e $H/$f ] || no "$f is missing. SteamOS has to be set up again with the PC."; done
 [ "$(cat /sys/class/block/$(basename $(readlink -f $B))/size)" = 196608 ] || no "The startup partition has another size."
 # the headset's own mark: started well (then it never gives up on this half), not switched off
-m=$(dd if=${GPT:-/dev/block/sde} bs=128 skip=72 count=1 2>/dev/null | od -An -v -tx1 | tr -d ' \n')   # boot_a's line in the partition table
-case $m in ????????????????????????????????????????????????????????????????865300000000000085b3000000000000????????????[4-7]???62006f006f0074005f00610000000000*) ;; *) no "Quest OS is not marked as started well yet. Wait a minute and try again.";; esac
+m=$(dd if=${GPT:-/dev/block/sde} bs=128 skip=$((63 + ${D#sde})) count=1 2>/dev/null | od -An -v -tx1 | tr -d ' \n')   # the startup partition's line in the partition table
+case $m in ????????????????????????????????????????????????????????????????$PLACE????????????[4-7]???${NAME}00000000*) ;; *) no "Quest OS is not marked as started well yet. Wait a minute and try again.";; esac
 [ "$(sum $B)" = "$(cat $H/questos.sha)" ] || no "Quest OS's startup has changed (update or Magisk). SteamOS has to be set up again with the PC."
 [ "$(sum $H/questos.img)" = "$(cat $H/questos.sha)" ] && [ "$(sum $H/start.img)" = "$(cat $H/start.sha)" ] || no "A startup file is damaged."
 $H/q3setup map $H/disk.img 2>/dev/null | cmp -s - $H/disk.map || no "SteamOS's space has moved."

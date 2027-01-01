@@ -1,14 +1,21 @@
 # SteamOS inside Quest OS's storage: /data/steamos/disk.img, reached by its blocks (disk.map). Sourced by init.
+# Quest OS's startup partition of this headset, as the installer wrote it down: device, name, first sector, sectors. Slot A or slot B.
+boot_place() {
+  bpart= bname= bfirst= bcount=
+  read bpart bname bfirst bcount 2>/dev/null < /etc/q3boot.place
+  case "$bpart $bname" in "sde9 boot_a"|"sde30 boot_b") ;; *) bpart=; return 1;; esac
+}
 own_disk() {
+  boot_place || say "startup: the partition is not written down"
   for name in crypto-qti-hwkm crypto-qti-common ufshcd-crypto-qti phy-qcom-ufs phy-qcom-ufs-qmp-v4-anarok; do
     [ -d /sys/module/$(echo $name | tr - _) ] || insmod /lib/modules/own/$name.ko 2>/dev/null
   done
-  insmod /lib/modules/own/ufs_qcom.ko q3_boot=1 || return 1     # it can only write inside disk.map, and boot_a until q3_boot is 0
+  insmod /lib/modules/own/ufs_qcom.ko q3_boot=1 || return 1     # it can only write inside disk.map, and the startup partition until q3_boot is 0
   for second in $(seq 60); do [ -e /sys/class/block/sda11/size ] && [ -b /dev/sda11 ] && break; sleep 0.25; done
   grep -qx PARTNAME=userdata /sys/class/block/sda11/uevent || { say "sda11 is not userdata"; return 1; }
   [ "$(cat /sys/class/block/sda11/start) $(cat /sys/class/block/sda11/size)" = "$(cat /etc/q3disk.place)" ] || { say "userdata is not where it was"; return 1; }
   sleep 1
-  for path in /sys/class/block/sd*; do name=${path##*/}; case $name in sda|sda11|sde|sde9) ;; *) blockdev --setro /dev/$name;; esac; done 2>/dev/null
+  for path in /sys/class/block/sd*; do name=${path##*/}; case $name in sda|sda11|sde|$bpart) ;; *) blockdev --setro /dev/$name;; esac; done 2>/dev/null
   echo 0 > /sys/block/sda/queue/discard_max_bytes
   mkdir -p /dev/mapper; [ -e /dev/mapper/control ] || mknod /dev/mapper/control c 10 236
   /bin/q3disk up /etc/q3disk.map /dev/sda11 > /tmp/q3disk.txt 2>&1; code=$?
@@ -17,24 +24,24 @@ own_disk() {
   for second in $(seq 20); do [ -b /dev/dm-0 ] && break; sleep 0.2; done
   [ -b /dev/dm-0 ] || mknod /dev/dm-0 b $(tr : ' ' < /sys/block/dm-0/dev)
 }
-# The app in Quest OS puts this image into boot_a. Quest OS's own one goes back in at once: every restart then ends in Quest OS.
+# The app in Quest OS puts this image into Quest OS's startup partition (boot_a or boot_b). Quest OS's own one goes back in at once: every restart then ends in Quest OS.
 put_back() {
   gate=/sys/module/ufs_qcom/parameters/q3_boot
   code=1
-  if grep -qx PARTNAME=boot_a /sys/class/block/sde9/uevent && [ "$(cat /sys/class/block/sde9/start) $(cat /sys/class/block/sde9/size)" = "171056 196608" ]; then
+  if boot_place && grep -qx PARTNAME=$bname /sys/class/block/$bpart/uevent && [ "$(cat /sys/class/block/$bpart/start) $(cat /sys/class/block/$bpart/size)" = "$bfirst $bcount" ]; then
     good=$(cat /etc/q3boot.sha)
     sum() { sha256sum < $1 | cut -c1-64; }
-    if [ "$(sum /dev/sde9)" = "$good" ]; then
+    if [ "$(sum /dev/$bpart)" = "$good" ]; then
       say "startup: Quest OS's is in place"; code=0
-    elif dd if=/dev/sde9 bs=4096 count=1 2>/dev/null | grep -q q3s_rootdev=dm-0; then
+    elif dd if=/dev/$bpart bs=4096 count=1 2>/dev/null | grep -q q3s_rootdev=dm-0; then
       mkdir -p /tmp/os
       if mount -t btrfs -o ro /dev/dm-0 /tmp/os; then
         file=/tmp/os/var/lib/quest3/questos-boot.img
         if [ "$(sum $file)" = "$good" ]; then
           for try in 1 2 3; do
-            dd if=$file of=/dev/sde9 bs=1M conv=fsync 2>/dev/null
-            sync; echo 3 > /proc/sys/vm/drop_caches; blockdev --flushbufs /dev/sde9
-            [ "$(sum /dev/sde9)" = "$good" ] && { say "startup: Quest OS's is back (try $try)"; code=0; break; }
+            dd if=$file of=/dev/$bpart bs=1M conv=fsync 2>/dev/null
+            sync; echo 3 > /proc/sys/vm/drop_caches; blockdev --flushbufs /dev/$bpart
+            [ "$(sum /dev/$bpart)" = "$good" ] && { say "startup: Quest OS's is back (try $try)"; code=0; break; }
           done
         else say "startup: the copy of Quest OS's is damaged or missing"; fi
         umount /tmp/os
@@ -42,7 +49,7 @@ put_back() {
     else say "startup: neither ours nor the known one, left alone"; code=0; fi
   fi
   echo 0 > $gate
-  blockdev --setro /dev/sde9; blockdev --setro /dev/sde
+  [ -n "$bpart" ] && blockdev --setro /dev/$bpart; blockdev --setro /dev/sde
   return $code
 }
 steamos() {

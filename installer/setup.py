@@ -19,6 +19,7 @@ import pathlib
 import re
 import shlex
 import shutil
+import struct
 import subprocess
 import sys
 import time
@@ -41,12 +42,18 @@ STORES = [f"{VALVE}/20261217.6101148/deckard-20261217.6101148-0.5.12.castr", f"{
 ROOTFS = "f03ef918f226eb76ad99222542c5321daeceb7dc01e397ed92b0aa97801d3503"
 OLD_DISK = "f03ef918f226eb76 53460a65"   # what versions 0.1 to 0.5 put onto the disk, they did not write it down
 PARTS = "Image modules.tar.gz q2gl.tar.gz ufs.tar q3disk q3setup picture q3stone SteamOS.apk".split()
-BUILDS = {"53145330037100520", "53145330044500520"}
-BOOT = (171056, 196608)
+BUILDS = {"53145330037100520", "53145330044500520", "53145330047400520"}
+# Quest OS's startup partition in each half of the storage: (partition, first sector, sectors), as on the tested headsets
+SLOTS = {"_a": ("sde9", 171056, 196608), "_b": ("sde30", 1000784, 196608)}
 H = "/data/steamos"
 U = "/dev/block/by-name/userdata"
-# boot_a in the headset's partition table: started well, not marked as broken
-MARK = re.compile(r".{64}865300000000000085b3000000000000.{12}[4-7].{3}62006f006f0074005f00610000000000.*")
+
+
+def marked(slot):
+    """This half's startup partition in the headset's partition table: at its place, started well, not marked as broken."""
+    _, first, count = SLOTS[slot]
+    place = struct.pack("<QQ", first // 8, (first + count) // 8 - 1).hex()
+    return re.compile(rf".{{64}}{place}.{{12}}[4-7].{{3}}{f'boot{slot}'.encode('utf-16-le').hex()}00000000.*")
 AGREE = "I have read the disclaimer"
 FLASH = "switch the startup"
 
@@ -68,14 +75,15 @@ def judge(facts, size=None):
         need(f["device"] == ["eureka"], f"this is '{' '.join(f['device'])}', not a Quest 3")
         need(f["build"][0] in BUILDS, f"Quest OS build {f['build'][0]} was never tested. Known: {', '.join(sorted(BUILDS))}")
         need(f["state"] == ["orange", "0"], "the bootloader is not unlocked")
-        need(f["slot"] == ["_a"], "Quest OS runs from slot B, this only works from slot A")
-        need(f["boot_a"] == ["sde9", *map(str, BOOT)], f"boot_a is not where it is on the tested headset: {' '.join(f['boot_a'])}")
+        slot = " ".join(f["slot"])
+        need(slot in SLOTS, f"Quest OS runs from slot '{slot}', this only knows {' and '.join(sorted(SLOTS))}")
+        need(slot not in SLOTS or f["boot"] == [*map(str, SLOTS[slot])], f"the startup partition is not where it is on the tested headsets: {' '.join(f['boot'])}")
         need(f["userdata"][0] == "sda11" and int(f["userdata"][1]) % 8 == 0 and int(f["userdata"][2]) > 0, f"the storage is laid out differently: {' '.join(f['userdata'])}")
         need(f["lun"][0].endswith(":4") and f["lun"][1].endswith(":0"), f"the storage is numbered differently: {' '.join(f['lun'])}")
         need(f["blocks"] == ["4096", "4096"], "the storage has another block size")
         need(f["data"] == ["ext4"], f"Quest OS's data is {' '.join(f['data'])}, only ext4 works")
-        need(MARK.fullmatch(f["mark"][0]), "the startup is not marked as good yet. Leave the headset on for some minutes and try again")
-        need(f["ours"] == ["0"], "boot_a holds SteamOS's start. Run the rescue first")
+        need(slot not in SLOTS or marked(slot).fullmatch(f["mark"][0]), "the startup is not marked as good yet. Leave the headset on for some minutes and try again")
+        need(f["ours"] == ["0"], "the startup partition holds SteamOS's start. Run the rescue first")
         need(int(f["battery"][0]) >= 50, f"the battery is at {f['battery'][0]} %, charge it to 50 % first")
         need(int(f["battery"][1]) <= 420, "the headset is too warm, let it cool down")
         if size:
@@ -258,7 +266,7 @@ def give(headset, have, *more):
     switch = WORK / "switch.sh"
     switch.write_bytes(build.plain(REPO / "questos" / "switch.sh"))
     (WORK / "disk.id").write_text(disk_id() + "\n", newline="\n")
-    for source, target, mode in ((switch, "switch.sh", "700"), (WORK / "disk.id", "disk.id", "600"), *more, (WORK / "start.img", "start.img", "600"), (WORK / "start.sha", "start.sha", "600")):
+    for source, target, mode in ((switch, "switch.sh", "700"), (WORK / "disk.id", "disk.id", "600"), (WORK / "slot", "slot", "600"), *more, (WORK / "start.img", "start.img", "600"), (WORK / "start.sha", "start.sha", "600")):
         headset.send(source, f"{H}/{target}", mode)
     headset.step("finish", seconds=300)
     subprocess.run([headset.adb, "-s", headset.serial, "install", "-r", str(have / "SteamOS.apk")], check=True)
@@ -266,8 +274,10 @@ def give(headset, have, *more):
 
 
 def start_files(have, stock, found, facts):
-    image = WORK / "start.img"
-    image.write_bytes(build.start_image(base(), have, stock, found, (int(facts["userdata"][1]), int(facts["userdata"][2])), BOOT))
+    image, slot = WORK / "start.img", facts["slot"][0]
+    part, first, count = SLOTS[slot]
+    image.write_bytes(build.start_image(base(), have, stock, found, (int(facts["userdata"][1]), int(facts["userdata"][2])), (first, count), (part, f"boot{slot}")))
+    (WORK / "slot").write_text(slot + "\n", newline="\n")
     (WORK / "start.sha").write_text(hashlib.sha256(image.read_bytes()).hexdigest() + "\n", newline="\n")
 
 
@@ -312,15 +322,16 @@ def install(options):
     print(f"\nThis reserves {options.size} GB inside Quest OS and puts SteamOS there. The startup is not changed in this step.")
     ask(AGREE)
     # 1. Quest OS's own startup, saved twice and compared
-    backup = WORK / "backup"
+    backup, boot = WORK / "backup", f"boot{facts['slot'][0]}"
     backup.mkdir(exist_ok=True)
-    stock = backup / "boot_a.img"
+    stock = backup / f"{boot}.img"
     if stock.is_file() and hashlib.sha256(stock.read_bytes()).hexdigest() != facts["boot_sum"][0]:
-        stock.rename(backup / time.strftime("boot_a-%Y%m%d-%H%M%S.img"))
-    headset.pull("/dev/block/by-name/boot_a", stock)
+        stock.rename(backup / time.strftime(f"{boot}-%Y%m%d-%H%M%S.img"))
+    headset.pull(f"/dev/block/by-name/{boot}", stock)
     if hashlib.sha256(stock.read_bytes()).hexdigest() != facts["boot_sum"][0]:
-        stop("the copy of boot_a is not the same as in the headset.")
-    (backup / "boot_a.sha256").write_text(facts["boot_sum"][0] + "\n", newline="\n")
+        stop(f"the copy of {boot} is not the same as in the headset.")
+    (backup / f"{boot}.sha256").write_text(facts["boot_sum"][0] + "\n", newline="\n")
+    state(slot=facts["slot"][0])
     print(f"Quest OS's startup is saved: {stock}. Keep a copy of it somewhere else too.")
     # 2. SteamOS's disk on this PC
     have = parts()
@@ -351,7 +362,7 @@ def install(options):
         stop("SteamOS in the headset is not the same as on this PC. Run remove, then install again.")
     # 5. the start image, the app and the last checks
     start_files(have, stock.read_bytes(), found, facts)
-    give(headset, have, (stock, "questos.img", "600"), (backup / "boot_a.sha256", "questos.sha", "600"))
+    give(headset, have, (stock, "questos.img", "600"), (backup / f"{boot}.sha256", "questos.sha", "600"))
     state(installed=True, tried=False)
     print("SteamOS is in the headset. Next: try")
 
@@ -425,16 +436,17 @@ def update(options):
         print("Copying what SteamOS's start needs from your headset (this only reads) ...")
         collect.collect(folder, headset.adb, headset.serial, WORK)
         state(serial=hashlib.sha256(headset.serial.encode()).hexdigest())
-    backup = WORK / "backup"
+    backup, boot = WORK / "backup", f"boot{facts['slot'][0]}"
     backup.mkdir(exist_ok=True)
-    stock = backup / "boot_a.img"
+    stock = backup / f"{boot}.img"
     if not stock.is_file() or hashlib.sha256(stock.read_bytes()).hexdigest() != facts["boot_sum"][0]:
         if stock.is_file():
-            stock.rename(backup / time.strftime("boot_a-%Y%m%d-%H%M%S.img"))
+            stock.rename(backup / time.strftime(f"{boot}-%Y%m%d-%H%M%S.img"))
         headset.pull(f"{H}/questos.img", stock)
         if hashlib.sha256(stock.read_bytes()).hexdigest() != facts["boot_sum"][0]:
-            stop("the copy of boot_a is not the same as in the headset.")
-        (backup / "boot_a.sha256").write_text(facts["boot_sum"][0] + "\n", newline="\n")
+            stop(f"the copy of {boot} is not the same as in the headset.")
+        (backup / f"{boot}.sha256").write_text(facts["boot_sum"][0] + "\n", newline="\n")
+    state(slot=facts["slot"][0])
     found = storage.pieces(headset.root(f"cat {H}/disk.map"), int(facts["userdata"][2]))
     start_files(have, stock.read_bytes(), found, facts)
     same_start = headset.root(f"cat {H}/start.sha").strip() == (WORK / "start.sha").read_text().strip()
@@ -556,7 +568,7 @@ def enable(_):
     headset = Headset().one()
     same(headset)
     looked(headset)
-    print("From now on the SteamOS app may write SteamOS's start into boot_a and restart. SteamOS puts Quest OS's own back at once, every time.\n"
+    print("From now on the SteamOS app may write SteamOS's start into Quest OS's startup partition and restart. SteamOS puts Quest OS's own back at once, every time.\n"
           f"If something goes wrong in between, you need this PC and {WORK / 'backup'}: python installer/setup.py rescue")
     ask(FLASH)
     said = headset.root(f"sh {H}/switch.sh check && touch {H}/armed && sync", 120)
@@ -564,10 +576,11 @@ def enable(_):
 
 
 def rescue(_):
-    headset, stock = Headset(), WORK / "backup" / "boot_a.img"
+    name = f"boot{state().get('slot', '_a')}"     # an installation that did not write its slot down is in slot A
+    headset, stock = Headset(), WORK / "backup" / f"{name}.img"
     if not stock.is_file():
         stop(f"{stock} is missing.")
-    if hashlib.sha256(stock.read_bytes()).hexdigest() != (stock.parent / "boot_a.sha256").read_text().strip():
+    if hashlib.sha256(stock.read_bytes()).hexdigest() != (stock.parent / f"{name}.sha256").read_text().strip():
         stop(f"{stock} is damaged.")
     print("Hold power and volume down until a text menu appears, then plug the headset into this PC. Waiting ...")
     memory_start(headset, stock)
