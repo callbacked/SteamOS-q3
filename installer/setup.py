@@ -99,6 +99,15 @@ class Headset:
         self.adb, self.fastboot = shutil.which("adb"), shutil.which("fastboot")
         if not self.adb or not self.fastboot:
             stop("adb and fastboot were not found. Install Android's platform tools and put them into PATH.")
+        self.direct = None
+
+    def as_root(self, line):
+        """The command line for a root shell: through Magisk's su, or as it is where adb itself is root (a debuggable Quest OS, no su there)."""
+        if self.direct is None:
+            # without stdin: adb would take what the user types next, or what a script sends for the questions
+            said = subprocess.run([self.adb, "-s", self.serial, "shell", "id -u"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30).stdout
+            self.direct = said.strip() == "0"
+        return line if self.direct else "su -c " + shlex.quote(line)
 
     def devices(self, program):
         said = subprocess.run([program, "devices"], capture_output=True, text=True, timeout=30).stdout
@@ -110,11 +119,11 @@ class Headset:
             stop(f"{len(found)} headsets in Quest OS, exactly one is needed (USB debugging on, allowed in the headset).")
         self.serial = found[0]
         if "uid=0" not in self.root("id"):
-            stop("No root. Magisk has to be installed, and 'Shell' has to be allowed in it.")
+            stop("No root. Magisk has to be installed, and 'Shell' has to be allowed in it. (Or adb itself has to be root.)")
         return self
 
     def root(self, line, seconds=60, data=None):
-        words = [self.adb, "-s", self.serial, "exec-in" if data else "shell", "su -c " + shlex.quote(line)]
+        words = [self.adb, "-s", self.serial, "exec-in" if data else "shell", self.as_root(line)]
         given = {"input": data} if isinstance(data, bytes) else {"stdin": data or subprocess.DEVNULL}
         done = subprocess.run(words, **given, capture_output=True, timeout=seconds)
         return self.hide((done.stdout + done.stderr).decode("utf-8", "replace").replace("\r", ""))
@@ -125,7 +134,7 @@ class Headset:
 
     def pull(self, source, target):
         with open(target, "wb") as file:
-            subprocess.run([self.adb, "-s", self.serial, "exec-out", "su -c " + shlex.quote(f"cat {source}")], stdout=file, timeout=300, check=True)
+            subprocess.run([self.adb, "-s", self.serial, "exec-out", self.as_root(f"cat {source}")], stdin=subprocess.DEVNULL, stdout=file, timeout=300, check=True)
 
     def checksum(self, path):
         return self.root(f"sha256sum < {path}", 300)[:64]
@@ -172,7 +181,7 @@ class Headset:
     def step(self, name, *words, seconds=60):
         """One step of questos/headset.sh. Returns its answer, stops at everything but OK."""
         script = build.plain(REPO / "questos" / "headset.sh").decode()
-        done = subprocess.run([self.adb, "-s", self.serial, "shell", "su -c " + shlex.quote(" ".join(["sh -s", name, *map(str, words)]))], input=script.encode(), capture_output=True, timeout=seconds)
+        done = subprocess.run([self.adb, "-s", self.serial, "shell", self.as_root(" ".join(["sh -s", name, *map(str, words)]))], input=script.encode(), capture_output=True, timeout=seconds)
         said = self.hide(done.stdout.decode("utf-8", "replace").replace("\r", ""))
         if not re.search(r"^OK", said, re.M):
             stop(f"{said.strip() or self.hide(done.stderr.decode('utf-8', 'replace').strip()) or 'no answer'}")
@@ -303,7 +312,7 @@ def prepare(_):
                         *(word for store in STORES for word in ("--store", store))], check=True)
         state(rootfs=ROOTFS)
     print("Copying what SteamOS needs from your headset (this only reads) ...")
-    collect.collect(folder, headset.adb, headset.serial, WORK)
+    collect.collect(folder, headset.adb, headset.serial, WORK, headset.direct)
     state(serial=hashlib.sha256(headset.serial.encode()).hexdigest())
     print("Prepared. Next: install")
 
@@ -434,7 +443,7 @@ def update(options):
     facts = installed(headset)
     if state().get("serial") != hashlib.sha256(headset.serial.encode()).hexdigest() or not (WORK / "collected.json").is_file() or not (folder / "quest3" / "firmware").is_dir():
         print("Copying what SteamOS's start needs from your headset (this only reads) ...")
-        collect.collect(folder, headset.adb, headset.serial, WORK)
+        collect.collect(folder, headset.adb, headset.serial, WORK, headset.direct)
         state(serial=hashlib.sha256(headset.serial.encode()).hexdigest())
     backup, boot = WORK / "backup", f"boot{facts['slot'][0]}"
     backup.mkdir(exist_ok=True)

@@ -7,8 +7,11 @@ import subprocess
 import sys
 
 
+DIRECT = False      # adb itself is root (a debuggable Quest OS): there is no su, and none is needed
+
+
 def root(line):
-    return "su -c " + shlex.quote(line)
+    return line if DIRECT else "su -c " + shlex.quote(line)
 
 
 def as_root(base):
@@ -101,7 +104,9 @@ def sound(tracking, adb, serial, target):
     return missing + ([] if count >= 40 else ["the audio processor's files"]), headset.problems
 
 
-def collect(base, adb, serial, target):
+def collect(base, adb, serial, target, direct=False):
+    global DIRECT
+    DIRECT = bool(direct)
     firmware, tracking = as_root(base)
     for step in (firmware.main, tracking.main):
         problem = step()
