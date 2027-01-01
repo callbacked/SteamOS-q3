@@ -10,7 +10,7 @@ Try these in order. **Do not flash anything, and do not use "Switch Boot Slot" i
    4. Wait for "OK Quest OS's startup is back", only then restart.
 3. **Quest OS came up but there is no root:** leave the headset on, open Magisk, allow "Shell", and run `python installer/setup.py rescue` again from step 2.
 
-You need `work/backup/boot_a.img` from your installation. Someone else's will not do.
+You need `work/backup/boot_a.img` from your installation (`boot_b.img` if Quest OS ran from slot B). Someone else's will not do.
 
 ## Messages in the app
 

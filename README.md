@@ -45,7 +45,7 @@ Please give both a star. The installer downloads the second one and adds the cha
 
 ## Install
 
-You need a Quest 3 with an unlocked bootloader and Magisk, 112 GB free on it, and a Windows PC with WSL (or Linux) and about 40 GB free. Then follow [docs/INSTALL.md](docs/INSTALL.md).
+You need a Quest 3 with an unlocked bootloader and root (Magisk, or an `adb shell` that is root), 112 GB free on it, and a PC with about 40 GB free: Windows with WSL, Linux, or a Mac with Docker. Then follow [docs/INSTALL.md](docs/INSTALL.md).
 
 ## Update
 
