@@ -17,7 +17,7 @@ class Update(unittest.TestCase):
         (self.parts / "q3stone").write_bytes(b"new stone")
         # an old version's disk, in use: with games, a sign-in, a changed setting, and what the tester repaired by hand
         for name, text in {"opt/q3s/meta/q2ctlinput.py": "repaired by hand", "opt/q3s/meta/libmeta.so": "Meta's", "opt/q3sound/q3sound": "old sound", "home/steamos/game": "100 GB", "home/steamos/.steam/login": "secret",
-                           "var/lib/q3s/vrhz": "90\n", "etc/NetworkManager/system-connections/wifi": "password", "opt/q3look/background.png": "old picture"}.items():
+                           "var/lib/q3s/vrhz": "120\n", "etc/NetworkManager/system-connections/wifi": "password", "opt/q3look/background.png": "old picture"}.items():
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
             (self.root / name).write_text(text)
         (self.root / "opt/q3sound/q3sound").chmod(0o755)
@@ -34,6 +34,12 @@ class Update(unittest.TestCase):
 
     def everything(self):
         return {path.relative_to(self.root).as_posix(): path.read_bytes() for path in self.root.rglob("*") if path.is_file() and "var/lib/quest3" not in path.as_posix()}
+
+    def test_programs_can_run_and_no_cache_files(self):
+        ours = {name: mode for name, _, mode in build.our_files()}
+        for name in ("opt/q3pass/q3pass", "opt/q3pass/run", "opt/q3look/menuscale", "opt/q3clock/q3clock.py", "usr/bin/passthrough"):
+            self.assertEqual(ours[name], 0o755, name)
+        self.assertEqual([name for name in ours if "__pycache__" in name], [])
 
     def test_update(self):
         before = self.everything()

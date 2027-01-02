@@ -1,0 +1,98 @@
+#!/usr/bin/python3
+"""Passthrough while SteamVR runs: starts q3pass, which takes the colour cameras' pictures from Meta's sensors service, and
+q3passview.py, which shows them in SteamVR.  /var/lib/q3s/passthrough: 1 on, 0 off (the command "passthrough" writes it)."""
+import os, re, shutil, signal, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__)); META = "/opt/q3s/meta"; ROOT = "/run/q3s-island"
+SWITCH, SLEEP, PICTURES = "/var/lib/q3s/passthrough", "/run/q3ssleep/state", "/dev/shm/q3pass"
+LINGER = 30   # seconds the cameras stay on after passthrough was switched off: switched on again it is there at once
+AGAIN = 3     # seconds until something that ended is started again
+
+
+def text(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def running(name, where="/proc"):
+    """The process number of a program that is there and not stopped (standby stops SteamVR); 0 without"""
+    for d in os.listdir(where):
+        if d.isdigit() and name in text(f"{where}/{d}/cmdline").split("\0")[0]:
+            state = text(f"{where}/{d}/stat").rsplit(")", 1)[-1].split()
+            if state and state[0] not in "TZ":
+                return int(d)
+    return 0
+
+
+class Plan:
+    """What should run now.  step(): (cameras, view)"""
+    def __init__(self):
+        self.off = None
+
+    def step(self, now, on, vr, island, asleep):
+        if on:
+            self.off = None
+        elif self.off is None:
+            self.off = now
+        ready = bool(vr and island and not asleep)
+        return ready and (on or now - self.off < LINGER), ready and on
+
+
+class Part:
+    def __init__(self, start):
+        self.start, self.process, self.ended = start, None, -AGAIN
+
+    def keep(self, wanted, now):
+        if self.process and self.process.poll() is not None:
+            print(f"ended with {self.process.returncode}", flush=True)
+            self.process, self.ended = None, now
+        if wanted and not self.process and now - self.ended >= AGAIN:
+            self.process = self.start()
+        elif not wanted and self.process:
+            self.process.terminate()
+            try:
+                self.process.wait(5)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+            self.process, self.ended = None, -AGAIN
+
+
+def cameras():
+    service = running("sensors@1.0-service")
+    libraries = re.search(r"(?m)^TRACKER=(.*)$", text(META + "/q2/paths"))[1]
+    inside = ["nsenter", "-t", str(service), "-m"]
+    subprocess.run([*inside, "install", "-m", "755", HERE + "/q3pass", ROOT + "/q2/q3pass"], check=True)
+    pictures = os.open(PICTURES, os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        return subprocess.Popen([*inside, "env", "-i", "PATH=/system/bin", "LD_PRELOAD=/q2/libq2island.so", "ANDROID_ROOT=/system", "ANDROID_DATA=/data",
+                                 "LD_LIBRARY_PATH=" + libraries, "/usr/bin/chroot", ROOT, "/q2/q3pass", "0", "passthrough", "color", f"/proc/self/fd/{pictures}", "1", "1"],
+                                pass_fds=(pictures,))
+    finally:
+        os.close(pictures)
+
+
+def view():
+    return subprocess.Popen(["python3", "-u", HERE + "/q3passview.py"], user=1000, group=1000, extra_groups=[], env={"HOME": "/home/steamos", "XDG_RUNTIME_DIR": "/run/user/1000", "PATH": "/usr/bin"})
+
+
+def main():
+    plan, parts = Plan(), (Part(cameras), Part(view))
+    signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
+    try:
+        while True:
+            now = time.monotonic()
+            wanted = plan.step(now, text(SWITCH) != "0", running("/vrcompositor"), running("sensors@1.0-service"), text(SLEEP) == "standby")
+            for part, want in zip(parts, wanted):
+                part.keep(want, now)
+            time.sleep(.25)
+    finally:
+        for part in reversed(parts):
+            part.keep(False, 0)
+
+
+if __name__ == "__main__":
+    main()

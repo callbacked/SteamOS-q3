@@ -1,0 +1,9 @@
+#!/bin/sh
+# passthrough [on|off|toggle]: the room through the headset's colour cameras, in SteamVR
+S=/var/lib/q3s/passthrough; now=$(cat $S 2>/dev/null); now=${now:-1}
+case "${1:-}" in
+  on) new=1;; off) new=0;; toggle) new=$((1 - now));;
+  "") [ "$now" = 0 ] && echo off || echo on; exit;;
+  *) echo "passthrough [on|off|toggle]"; exit 2;;
+esac
+echo $new > $S.new && mv $S.new $S
