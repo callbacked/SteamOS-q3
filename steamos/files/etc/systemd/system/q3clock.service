@@ -1,0 +1,11 @@
+[Unit]
+Description=GPU speed while VR runs
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/q3clock/q3clock.py
+Restart=always
+RestartSec=5
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target

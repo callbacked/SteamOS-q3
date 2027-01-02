@@ -1,0 +1,29 @@
+#!/usr/bin/python3
+"""Sets how finely Steam draws its VR menu: menuscale.py <steamwebhelper> [1.5|1.75|2]
+
+Steam draws every VR window with a fixed factor of 1.5 (1280 x 720 page points, 1920 x 1080 in the picture).  The factor is a constant
+in five instructions: four give the scale of the page and of the pointer, one gives the size of a new window.  All five have to agree."""
+import os, re, struct, sys
+KINDS = 0x7a4d8804                                                # ccmp wN, #13, #4, hi: the check for the kinds of VR window
+ONE = {1.5: 0x1e2f1000, 1.75: 0x1e2f9000, 2.0: 0x1e201000}        # fmov s0, #f
+TWO = {1.5: 0xb20a1fe0, 1.75: 0xb20b23e0, 2.0: 0xb20203e0}        # mov x0, #(f, f): width and height
+def places(b, table):
+    found = []
+    for f, x in table.items():
+        for m in re.finditer(re.escape(struct.pack('<I', x)), b):
+            at = m.start(); near = b[max(0, at - 16):at + 20]
+            if at % 4 == 0 and any(v & 0xfffffc1f == KINDS & 0xfffffc1f for v, in struct.iter_unpack('<I', near[:len(near) // 4 * 4])): found.append((at, f))
+    return found
+def main(path, want=None):
+    b = bytearray(open(path, 'rb').read()); one, two = places(bytes(b), ONE), places(bytes(b), TWO); now = sorted({f for _, f in one + two})
+    if len(one) != 4 or len(two) != 1: raise SystemExit('%s: found %d + %d places, expected 4 + 1. Nothing changed.' % (path, len(one), len(two)))
+    if want is None or now == [want]: print('factor ' + ' and '.join('%g' % f for f in now)); return
+    for p, table in ((one, ONE), (two, TWO)):
+        for at, _ in p: b[at:at + 4] = struct.pack('<I', table[want])
+    st = os.stat(path); tmp = path + '.new'; open(tmp, 'wb').write(b); os.chmod(tmp, st.st_mode & 0o7777)
+    if os.geteuid() == 0: os.chown(tmp, st.st_uid, st.st_gid)
+    os.replace(tmp, path); print('factor %g, was %s' % (want, ' and '.join('%g' % f for f in now)))
+if __name__ == '__main__':
+    f = float(sys.argv[2]) if len(sys.argv) > 2 else None
+    if f is not None and f not in ONE: raise SystemExit('the factor must be one of ' + ' '.join('%g' % x for x in ONE))
+    main(sys.argv[1], f)

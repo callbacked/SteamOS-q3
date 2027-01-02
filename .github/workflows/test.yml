@@ -9,7 +9,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: The installer's rules, without a headset
-        run: cd installer && python3 -m unittest -v test_storage test_setup test_still test_update test_online test_terminal test_view
+        run: cd installer && python3 -m unittest -v test_storage test_setup test_still test_update test_online test_terminal test_view test_passthrough test_clock test_hands
       - name: Writing SteamOS into an encrypted file system like the headset's
         run: cd installer && sudo python3 -m unittest -v test_encrypted
       - name: The scripts can be read
