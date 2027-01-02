@@ -26,6 +26,38 @@ The headset gives up on a startup after 7 failed tries, unless it is marked as g
 
 The gap: between step 1 and 2, about 20 seconds, the startup partition holds SteamOS's start. If that start itself were broken, the headset would need the [rescue](RESCUE.md). That is why `setup.py try` has to work before `enable`.
 
+## Hands
+
+Meta's own hand tracker runs next to the head tracking, in the same small Android root. `q2metapose` reads its hands and turns them into the two controllers that SteamVR knows, so every menu and every game can use them.
+
+| Gesture | Button |
+| --- | --- |
+| Thumb to index finger | Trigger |
+| Thumb to middle finger | Grip |
+| Thumb to ring finger | A or X |
+| Thumb to little finger | Menu |
+| Thumb against little finger for 1.2 s | Recenter |
+| Two taps on the headset | Passthrough on and off |
+
+Where the pointer goes is half the line from the waist to the hand, and half the wrist's own direction. So a small turn of the wrist does not throw it across the room. A hand stands in only for a controller that is not tracked.
+
+## Passthrough
+
+1. `q3pass` asks Meta's sensor service for the pictures of the two colour cameras, in the same way as Meta's tracker asks for its own cameras.
+2. SteamVR's display layer (`q2vrdisplay.c`) gets each picture with the head's place at that moment.
+3. Right before a picture goes to the screens, the layer turns the camera picture to where the head is now, and draws it where SteamVR's picture is empty.
+
+In the terminal, `passthrough toggle` does the same as the two taps.
+
+## On time
+
+A picture that is late is shown twice, and that is the jitter you see when you turn your head. These parts keep the pictures on time:
+
+- SteamVR begins each picture a fixed time before its refresh: 23 ms at 72 Hz, 21 at 90, 16 at 120. The times to the light of the screens are measured, so the head's place is predicted for the right moment.
+- SteamVR's compositor draws in the graphics chip's first lane. Steam's menus wait.
+- `q3clock` picks the graphics clock from the time that is left before the refresh. It uses Meta's own steps up to 640 MHz, and lower ones when the headset is warm.
+- SteamVR's server has real-time priority. Without it the compositor waits for the server each time a setting changes, for example while you move the brightness slider.
+
 ## What is made on your PC
 
 | | From |
