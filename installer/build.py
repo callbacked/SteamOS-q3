@@ -78,8 +78,14 @@ def small_files(base, parts):
     return held.getvalue()
 
 
-def start_image(base, parts, stock, found, userdata, boot):
-    """The whole boot_a with SteamOS's start. stock: this headset's own boot_a, found: the pieces of its reserved file."""
+PLACES = (("sde9", "boot_a"), ("sde30", "boot_b"))      # Quest OS's startup partition: the only names the start script may write to
+
+
+def start_image(base, parts, stock, found, userdata, boot, place=PLACES[0]):
+    """The whole startup partition with SteamOS's start. stock: this headset's own one, found: the pieces of its reserved file.
+    boot: (first sector, sectors) of that partition, place: (its device, its name)."""
+    if tuple(place) not in PLACES:
+        raise ValueError(f"{' '.join(place)} is not a startup partition this knows")
     sys.path[:0] = [str(base / "quest3"), str(base / "quest3s")]
     import image
     desktop, tail = image.desktop, image.text("usb-root")
@@ -97,8 +103,9 @@ def start_image(base, parts, stock, found, userdata, boot):
                 raise ValueError(f"the base's {name} has changed: {before[:60]}")
             files[name] = data.replace(before, after), mode
         script = files["etc/steamos-start"][0]
-        if script.count(b"of=/dev/") != 1 or script.count(b"of=/dev/sde9 ") != 1:
-            raise ValueError("the start script may only write to boot_a")
+        known = b"|".join(b'"%s %s"' % (part.encode(), name.encode()) for part, name in PLACES)
+        if script.count(b"of=/dev/") != 1 or script.count(b"of=/dev/$bpart ") != 1 or script.count(b'case "$bpart $bname" in ' + known + b") ;;") != 1:
+            raise ValueError("the start script may only write to Quest OS's startup partition")
         return [(name, data, mode) for name, (data, mode) in files.items()]
 
     class Here(type(image.HERE)):       # our loading picture instead of the test picture
@@ -113,6 +120,7 @@ def start_image(base, parts, stock, found, userdata, boot):
         extra = image.graphics(base / "quest3" / "firmware")
         extra += [("lib/modules/own", b"", 0o40755), ("bin/q3disk", (parts / "q3disk").read_bytes(), 0o100755), ("etc/q3disk.map", text, 0o100644),
                   ("etc/q3boot.sha", hashlib.sha256(stock).hexdigest().encode() + b"\n", 0o100644), ("etc/q3disk.place", b"%d %d\n" % userdata, 0o100644),
+                  ("etc/q3boot.place", b"%s %s %d %d\n" % (place[0].encode(), place[1].encode(), *boot), 0o100644),
                   ("etc/q3files.tgz", small_files(base, parts), 0o100644)]
         with tarfile.open(parts / "ufs.tar") as archive:
             for item in archive:

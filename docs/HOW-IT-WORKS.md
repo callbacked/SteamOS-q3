@@ -12,19 +12,19 @@ Quest OS encrypts everything that goes through its file system, and SteamOS does
 SteamOS's kernel gets its own storage driver (`kernel/limit_ufs.py`). It lets reading through and refuses everything else, with two exceptions:
 
 - the pieces of that file, without the markers,
-- `boot_a`, until SteamOS has put Quest OS's startup back. Then this door closes, and nothing can open it again until the next start.
+- Quest OS's startup partition (`boot_a` or `boot_b`, the slot Quest OS runs from), until SteamOS has put Quest OS's startup back. Then this door closes, and nothing can open it again until the next start.
 
 The places are different in every headset, so they are in a table inside the finished driver. As built the table is empty, and the driver can write nowhere. The installer fills it in.
 
 ## Switching
 
-1. The app runs `questos/switch.sh`. It compares every file with its checksum, looks at the slot, the markers, the battery and the heat, and only then writes SteamOS's start image into `boot_a` and restarts.
-2. SteamOS's start (`steamos/own-start`) checks the markers. The **first thing it writes** is Quest OS's own startup, back into `boot_a`. It compares it and closes the door.
+1. The app runs `questos/switch.sh`. It compares every file with its checksum, looks at the slot, the markers, the battery and the heat, and only then writes SteamOS's start image into the startup partition and restarts.
+2. SteamOS's start (`steamos/own-start`) checks the markers. The **first thing it writes** is Quest OS's own startup, back into that partition. It compares it and closes the door.
 3. So every restart leads to Quest OS, also after a crash or an empty battery.
 
 The headset gives up on a startup after 7 failed tries, unless it is marked as good. The app only switches when that mark is there.
 
-The gap: between step 1 and 2, about 20 seconds, `boot_a` holds SteamOS's start. If that start itself were broken, the headset would need the [rescue](RESCUE.md). That is why `setup.py try` has to work before `enable`.
+The gap: between step 1 and 2, about 20 seconds, the startup partition holds SteamOS's start. If that start itself were broken, the headset would need the [rescue](RESCUE.md). That is why `setup.py try` has to work before `enable`.
 
 ## What is made on your PC
 

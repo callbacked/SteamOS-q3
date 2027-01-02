@@ -1,6 +1,7 @@
 #!/system/bin/sh
 # Quest OS, root. The installer's steps on the headset. Only "reserve", "finish", "keep", "unkeep" and "remove" change anything, and only in /data/steamos.
-H=/data/steamos; B=/dev/block/by-name/boot_a; U=/dev/block/by-name/userdata
+# B: the startup partition of the half Quest OS runs from (boot_a or boot_b).
+H=/data/steamos; B=/dev/block/by-name/boot$(getprop ro.boot.slot_suffix); U=/dev/block/by-name/userdata
 no() { echo "NO $*"; exit 1; }
 sum() { sha256sum < "$1" | cut -c1-64; }
 part() { d=$(basename $(readlink -f $1)); echo "$d $(cat /sys/class/block/$d/start) $(cat /sys/class/block/$d/size)"; }
@@ -12,14 +13,15 @@ facts)   # only reads
   echo "build $(getprop ro.build.version.incremental)"
   echo "slot $(getprop ro.boot.slot_suffix)"
   echo "state $(getprop ro.boot.verifiedbootstate) $(getprop ro.boot.flash.locked)"
-  echo "boot_a $(part $B)"
+  echo "boot $(part $B)"
   echo "userdata $(part $U)"
   echo "lun $(basename $(readlink -f /sys/block/sde/device)) $(basename $(readlink -f /sys/block/sda/device))"
   echo "blocks $(cat /sys/block/sda/queue/logical_block_size) $(cat /sys/block/sde/queue/logical_block_size)"
   echo "data $(awk '$2 == "/data" { print $3; exit }' /proc/mounts)"
   echo "free $(df -k /data | tail -n 1 | awk '{ print $4 }')"
   echo "battery $(cat /sys/class/power_supply/battery/capacity) $(cat /sys/class/power_supply/battery/temp)"
-  echo "mark $(dd if=/dev/block/sde bs=128 skip=72 count=1 2>/dev/null | od -An -v -tx1 | tr -d ' \n')"
+  d=$(basename $(readlink -f $B))   # its line in the partition table: 128 bytes each, the first one at byte 8192
+  echo "mark $(dd if=/dev/block/sde bs=128 skip=$((63 + ${d#sde})) count=1 2>/dev/null | od -An -v -tx1 | tr -d ' \n')"
   echo "boot_sum $(sum $B)"
   echo "ours $(dd if=$B bs=4096 count=1 2>/dev/null | grep -c q3s_rootdev=dm-0)"
   echo "there $([ -e $H ] && echo yes || echo no)"
@@ -56,10 +58,10 @@ unkeep)
   sync; [ "$(sum $H/start.img)" = "$(cat $H/start.sha)" ] || no "the old start did not arrive whole"
   echo "OK";;
 remove)
-  [ "$(dd if=$B bs=4096 count=1 2>/dev/null | grep -c q3s_rootdev=dm-0)" = 0 ] || no "boot_a still holds SteamOS's start. Run the rescue first."
+  [ "$(dd if=$B bs=4096 count=1 2>/dev/null | grep -c q3s_rootdev=dm-0)" = 0 ] || no "The startup partition still holds SteamOS's start. Run the rescue first."
   chattr -i /data/steamos/disk.img 2>/dev/null
   rm -f /data/steamos/armed /data/steamos/start.img /data/steamos/start.sha /data/steamos/questos.img /data/steamos/questos.sha /data/steamos/disk.map \
-    /data/steamos/disk.img /data/steamos/map.txt /data/steamos/written.txt /data/steamos/disk.ranges /data/steamos/q3disk /data/steamos/q3setup /data/steamos/switch.sh /data/steamos/headset.sh /data/steamos/disk.id /data/steamos/version
+    /data/steamos/disk.img /data/steamos/map.txt /data/steamos/written.txt /data/steamos/disk.ranges /data/steamos/q3disk /data/steamos/q3setup /data/steamos/switch.sh /data/steamos/headset.sh /data/steamos/disk.id /data/steamos/version /data/steamos/slot
   rm -rf /data/steamos/before /data/steamos/before.new
   rmdir /data/steamos 2>/dev/null; sync; [ ! -e /data/steamos/disk.img ] || no "it could not be deleted"
   echo "OK $(ls $H 2>/dev/null | wc -l) other files left in $H";;
