@@ -38,7 +38,7 @@ Please give both a star. The installer downloads the second one and adds the cha
 | Switching both ways | Works, several times |
 | Head tracking and controllers | Work |
 | Hand tracking | Works. SteamVR shows controllers, not hands, and the fingers are not passed on one by one yet |
-| Passthrough | Works at 72 and 90 Hz. At 120 Hz some pictures are late. It assumes that everything is a fixed distance away, so near things look a little shifted |
+| Passthrough | Works at 72, 90 and 120 Hz. It assumes that everything is a fixed distance away, so near things look a little shifted |
 | The brightness slider | Works |
 | SteamVR and Steam's VR interface | Work |
 | Gorilla Tag (the Android version) | Works |

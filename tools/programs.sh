@@ -13,7 +13,8 @@ android="--target=aarch64-linux-android30 -O2 -w -nostdlib -fuse-ld=lld -Wl,-z,m
 
 # the display layer
 mkdir layer; cp "$src"/layer/* layer/; cd layer
-for name in q2warp q3see q3paint; do glslangValidator -V --target-env vulkan1.1 --vn ${name}_spv -o ${name}_spv.h $name.comp > /dev/null; done
+for name in q2warp q3see q3paint q3aim q3mask q3sort; do glslangValidator -V --target-env vulkan1.1 --vn ${name}_spv -o ${name}_spv.h $name.comp > /dev/null; done
+for n in 1 2 3; do glslangValidator -V --target-env vulkan1.1 -DLENS=$n --vn q3lens${n}_spv -o q3lens${n}_spv.h q3paint.comp > /dev/null; done
 clang --target=aarch64-linux-gnu -shared -nostdlib -fuse-ld=lld -w -Wl,-soname,libc.so.6 -o libc.so.6 libcstub.c
 clang $linux -w -fPIC -shared -fvisibility=hidden -I/usr/include -Wl,-soname,libq2vrdisplay.so -o "$out/libq2vrdisplay.so" q2vrdisplay.c libc.so.6
 

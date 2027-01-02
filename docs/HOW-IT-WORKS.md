@@ -55,8 +55,12 @@ A picture that is late is shown twice, and that is the jitter you see when you t
 
 - SteamVR begins each picture a fixed time before its refresh: 23 ms at 72 Hz, 21 at 90, 16 at 120. The times to the light of the screens are measured, so the head's place is predicted for the right moment.
 - SteamVR's compositor draws in the graphics chip's first lane. Steam's menus wait.
+- While the room shows, the lens correction and the camera's picture are one step. SteamVR bends each eye's picture for the lenses, and passthrough went over the whole screens again after it. Now a block of the screen is drawn once. Blocks with only the room skip the menu work, and blocks outside the lens stay black. A game's picture still takes SteamVR's own way.
+- SteamVR's background world is a soft picture, so the graphics chip works out one colour for 2 x 2 points there. Menus and games stay as they are.
 - `q3clock` picks the graphics clock from the time that is left before the refresh. It uses Meta's own steps up to 640 MHz, and lower ones when the headset is warm.
 - SteamVR's server has real-time priority. Without it the compositor waits for the server each time a setting changes, for example while you move the brightness slider.
+
+To turn the two drawing changes off, write `0` into `/var/lib/q3s/lensmerge` or `1` into `/var/lib/q3s/backcoarse` and restart SteamVR.
 
 ## What is made on your PC
 
