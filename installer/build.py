@@ -14,8 +14,9 @@ mbhc_dlkm wcd_core_dlkm wcd9xxx_dlkm swr_dlkm swr_ctrl_dlkm lpass_cdc_dlkm lpass
 lpass_cdc_wsa2_macro_dlkm swr_dmic_dlkm wcd937x_slave_dlkm wcd937x_dlkm wcd938x_slave_dlkm wcd938x_dlkm wsa883x_dlkm snd-soc-max98388 snd-soc-ak4333 bt_fm_slim audio_pkt_dlkm
 machine_dlkm""".split()
 SERVICES = "q3sound q3still q3cable q3-eyes-pc q3tap q3cool q3bt q3vrstart q3-loading q3-background q3-first q3pass q3clock".split()
-# sleepstandby: sleep is allowed. defaults435: made already. stillsleep: by itself after so many seconds of lying still
-SETTINGS = {"var/lib/q3s/vrhz": "72\n", "var/lib/q3s/photonms": "32\n", "var/lib/q3s/defaults435": "", "var/lib/q3s/sleepstandby": "", "var/lib/q3s/stillsleep": "300\n", "var/lib/quest3/loud": "1.0 0.2\n"}
+# tuprio: SteamVR's compositor draws before everything else. overlayq, panelscale: sharp menus. sleepstandby: sleep is allowed. defaults185, defaults435: made already. stillsleep: by itself after so many seconds of lying still
+SETTINGS = {"var/lib/q3s/vrhz": "90\n", "var/lib/q3s/tuprio": "4,4,8,9\n", "var/lib/q3s/overlayq": "2\n", "var/lib/q3s/panelscale": "100\n",
+            "var/lib/q3s/defaults185": "", "var/lib/q3s/defaults435": "", "var/lib/q3s/sleepstandby": "", "var/lib/q3s/stillsleep": "300\n", "var/lib/quest3/loud": "1.0 0.2\n"}
 PICTURES = ("opt/q3look/background.png", "opt/q3look/loading.q2a")   # too big for the start image: an update leaves them alone
 TRACKING = {"island-inner.sh": "quest3s/island-inner.sh", "q2logd.py": "image/src/island/q2logd.py", "q2ctlinput.py": "image/src/island/q2ctlinput.py", "q2metapose": "quest3/prebuilt/tracking/q2metapose",
             "q2/libq2island.so": "quest3/prebuilt/tracking/libq2island.so", "q2/q2islandhost": "quest3/prebuilt/tracking/q2islandhost", "q2/q2haptics": "image/prebuilt/island/q2haptics"}
