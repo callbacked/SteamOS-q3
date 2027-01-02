@@ -35,11 +35,24 @@ Meta's own hand tracker runs next to the head tracking, in the same small Androi
 | Thumb to index finger | Trigger |
 | Thumb to middle finger | Grip |
 | Thumb to ring finger | A or X |
-| Thumb to little finger | Menu |
-| Thumb against little finger for 1.2 s | Recenter |
+| Palm to your face, thumb to index or little finger | Menu |
+| The same, held for 1.2 s | Recenter |
 | Two taps on the headset | Passthrough on and off |
 
-Where the pointer goes is half the line from the waist to the hand, and half the wrist's own direction. So a small turn of the wrist does not throw it across the room. A hand stands in only for a controller that is not tracked.
+The pointer starts where thumb and index finger meet. Its direction is half the line from your side through the wrist, and half the wrist's own direction. So you point at something without a twist of the wrist, and a small turn does not throw the pointer across the room.
+
+A press needs fingers that touch: `q2metapose` measures between the last pieces of the thumb and the finger, the pads included, and learns how far your hand opens and closes. These rules keep a hand at rest from pressing something:
+
+- A press begins only when the tracker is sure of the hand, the thumb and the finger.
+- The two fingertips must be near each other. The thumb often rests on the last joint of a finger.
+- Only one finger counts at a time, and it must have been open before.
+- The menu needs a palm that looks at your face. Such a palm presses nothing else.
+
+In SteamVR you see your own hand, with every finger. `/opt/q3hand/make.py` makes the two models on the headset, from the hands in its own copy of Meta's tracking. SteamVR loads them as ordinary models, and the display layer bends the fingers while SteamVR draws. Games that ask SteamVR for a skeleton get all the fingers too. The models do not show while the passthrough is on: there you see your real hands.
+
+A real controller comes first as soon as you move it or press a button on it. After it lies still for a second, your hand leads again. This switch is tested in simulation only.
+
+To see controllers instead of hands, create `/var/lib/q3s/nohandmodel` and restart SteamVR. To switch the hands off, create `/var/lib/q3s/nohands`.
 
 ## Passthrough
 

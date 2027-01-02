@@ -24,7 +24,7 @@ Please give both a star. The installer downloads the second one and adds the cha
 | **A storage driver that cannot write anywhere else** | It refuses every write outside SteamOS's own file ([how it works](docs/HOW-IT-WORKS.md)) |
 | **Sound and Bluetooth** | The headset's speakers, and the Bluetooth radio |
 | **Lens correction** | A way to measure your own headset's lenses ([docs/LENS.md](docs/LENS.md)), and a fix for the picture stretching when you look up or down |
-| **Hand tracking** | Meta's own hand tracker, as the two controllers in SteamVR ([gestures](docs/HOW-IT-WORKS.md#hands)) |
+| **Hand tracking** | Meta's own hand tracker. You see your hands in SteamVR, and they work as the two controllers ([gestures](docs/HOW-IT-WORKS.md#hands)) |
 | **Colour passthrough** | Two taps on the headset show the room behind the menus |
 | **72, 90 and 120 Hz** | 90 is the default. SteamVR's picture is timed for each rate, and the graphics clock follows the work |
 | **Cooling** | The fan and charging follow the battery's heat |
@@ -37,7 +37,7 @@ Please give both a star. The installer downloads the second one and adds the cha
 | --- | --- |
 | Switching both ways | Works, several times |
 | Head tracking and controllers | Work |
-| Hand tracking | Works. SteamVR shows controllers, not hands, and the fingers are not passed on one by one yet |
+| Hand tracking | Works, with every finger. The change between a hand and a real controller is not tried on the headset yet |
 | Passthrough | Works at 72, 90 and 120 Hz. It assumes that everything is a fixed distance away, so near things look a little shifted |
 | The brightness slider | Works |
 | SteamVR and Steam's VR interface | Work |
